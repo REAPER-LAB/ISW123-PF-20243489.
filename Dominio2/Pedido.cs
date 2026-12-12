@@ -31,6 +31,7 @@ public class Pedido : IEnumerable<DetallePedido>
     public EstadoPedido Estado { get; private set; } = EstadoPedido.Pendiente;
     public decimal Total => _detalles.Sum(d => d.Subtotal);
 
+    // Pedido nuevo: se valida que la entrega no sea en el pasado.
     public Pedido(int numero, Cliente cliente, DateTime fechaEntrega)
     {
         if (fechaEntrega.Date < DateTime.Today)
@@ -40,6 +41,23 @@ public class Pedido : IEnumerable<DetallePedido>
         Cliente = cliente;
         FechaEntrega = fechaEntrega.Date;
     }
+
+    // Constructor privado usado solo al cargar un pedido ya guardado en la base de datos.
+    private Pedido(int numero, Cliente cliente, DateTime fechaEntrega, EstadoPedido estado)
+    {
+        Numero = numero;
+        Cliente = cliente;
+        FechaEntrega = fechaEntrega.Date;
+        Estado = estado;
+    }
+
+    // Reconstruye un pedido existente: no valida la fecha (puede ser pasada) y conserva su estado.
+    public static Pedido Restaurar(int numero, Cliente cliente, DateTime fechaEntrega, EstadoPedido estado) =>
+        new(numero, cliente, fechaEntrega, estado);
+
+    // Reconstruye una línea ya guardada: no exige que el pedido esté pendiente.
+    public void RestaurarLinea(Servicio servicio, int cantidad) =>
+        _detalles.Add(new DetallePedido(servicio, cantidad));
 
     public void Agregar(Servicio servicio, int cantidad)
     {

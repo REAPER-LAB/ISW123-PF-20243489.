@@ -10,7 +10,13 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Folder Include="Servicios\" />
+	  <PackageReference Include="Microsoft.Data.SqlClient" Version="6.0.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Datos2\Datos2.csproj" />
+    <ProjectReference Include="..\Dominio2\Dominio2.csproj" />
+    <ProjectReference Include="..\Negocio2\Negocio2.csproj" />
   </ItemGroup>
 
 </Project>
