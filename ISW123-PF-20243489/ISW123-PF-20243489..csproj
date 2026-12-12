@@ -10,7 +10,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Folder Include="Utilidades\" />
     <Folder Include="Servicios\" />
   </ItemGroup>
 
