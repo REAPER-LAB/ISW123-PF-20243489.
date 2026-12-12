@@ -14,6 +14,7 @@ public partial class LoginForm : Form
         InitializeComponent();
         _autenticacion = autenticacion;
         btnEntrar.Click += BtnEntrar_Click;
+        Tema.Aplicar(this);
     }
 
     private void BtnEntrar_Click(object? sender, EventArgs e)

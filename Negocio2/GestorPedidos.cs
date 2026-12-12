@@ -10,6 +10,9 @@ public class ErrorBaseDatosException : Exception
 
 public class GestorPedidos
 {
+    private static readonly string[] MetodosPago = { "Efectivo", "Tarjeta", "Transferencia" };
+    private static readonly string[] Categorias = { "Fotocopia", "Impresion", "Acabado" };
+
     private readonly IRepositorio _repo;
     private List<Pedido> _pedidos = new();
     private Dictionary<string, Servicio> _catalogo = new(StringComparer.OrdinalIgnoreCase);
@@ -18,6 +21,8 @@ public class GestorPedidos
 
     public IReadOnlyList<Pedido> Pedidos => _pedidos;
     public IReadOnlyCollection<Servicio> Catalogo => _catalogo.Values;
+    public IReadOnlyList<string> Metodos => MetodosPago;
+    public IReadOnlyList<string> CategoriasServicio => Categorias;
 
     public GestorPedidos(IRepositorio repo)
     {
@@ -25,7 +30,12 @@ public class GestorPedidos
         Recargar();
     }
 
-    // Lee catálogo, pedidos y líneas desde la base y reemplaza lo que hay en memoria.
+    private static Servicio Crear(string categoria, string codigo, string nombre, decimal precio) =>
+        categoria == "Acabado"
+            ? new ServicioAcabado(codigo, nombre, precio)
+            : new ServicioImpresion(codigo, nombre, precio);
+
+    // Lee catálogo, pedidos, líneas y pagos desde la base y reemplaza lo que hay en memoria.
     public void Recargar()
     {
         try
@@ -38,11 +48,17 @@ public class GestorPedidos
             foreach (var p in _repo.ObtenerPedidos())
                 pedidos[p.Id] = Pedido.Restaurar(p.Id, new Cliente(p.Cliente, p.Telefono), p.Entrega, p.Estado);
 
+            // Cada línea se reconstruye con el precio de la venta, no con el precio actual del catálogo.
             foreach (var l in _repo.ObtenerLineas())
             {
-                if (pedidos.TryGetValue(l.PedidoId, out var pedido)
-                    && catalogo.TryGetValue(l.CodigoServicio, out var servicio))
-                    pedido.RestaurarLinea(servicio, l.Cantidad);
+                if (pedidos.TryGetValue(l.PedidoId, out var pedido))
+                    pedido.RestaurarLinea(Crear(l.Categoria, l.Codigo, l.Nombre, l.PrecioUnitario), l.Cantidad);
+            }
+
+            foreach (var pago in _repo.ObtenerPagos())
+            {
+                if (pedidos.TryGetValue(pago.PedidoId, out var pedido))
+                    pedido.RestaurarPago(pago.Monto);
             }
 
             _catalogo = catalogo;
@@ -58,6 +74,41 @@ public class GestorPedidos
         _catalogo.TryGetValue(codigo, out var servicio)
             ? servicio
             : throw new PedidoInvalidoException($"No existe el servicio {codigo}.");
+
+    // ---------- Administración de servicios ----------
+
+    public List<ServicioGuardado> ListarServicios() => Persistir(() => _repo.ObtenerTodosServicios());
+
+    public void CrearServicio(string codigo, string nombre, string categoria, decimal precio)
+    {
+        if (!Categorias.Contains(categoria))
+            throw new PedidoInvalidoException("Elija una categoría válida.");
+
+        _ = Crear(categoria, codigo, nombre, precio);   // valida código, nombre y precio
+
+        if (ListarServicios().Any(s => string.Equals(s.Codigo, codigo.Trim(), StringComparison.OrdinalIgnoreCase)))
+            throw new PedidoInvalidoException($"Ya existe el servicio {codigo.Trim()}.");
+
+        Persistir(() => _repo.CrearServicio(codigo.Trim(), nombre.Trim(), categoria, precio));
+        Recargar();
+    }
+
+    public void CambiarPrecio(string codigo, decimal precio)
+    {
+        if (precio <= 0)
+            throw new PedidoInvalidoException("El precio debe ser mayor que cero.");
+
+        Persistir(() => _repo.CambiarPrecio(codigo, precio));
+        Recargar();
+    }
+
+    public void CambiarActivo(string codigo, bool activo)
+    {
+        Persistir(() => _repo.CambiarActivo(codigo, activo));
+        Recargar();
+    }
+
+    // ---------- Pedidos ----------
 
     public Pedido CrearPedido(Cliente cliente, DateTime fechaEntrega)
     {
@@ -93,6 +144,27 @@ public class GestorPedidos
         OnPedidoCambiado(pedido, $"{anterior} → {nuevo}");
     }
 
+    public void RegistrarPago(int numero, decimal monto, string metodo)
+    {
+        if (!MetodosPago.Contains(metodo))
+            throw new PedidoInvalidoException("Elija un método de pago válido.");
+
+        var pedido = ObtenerPedido(numero);
+
+        pedido.RegistrarPago(monto);          // valida monto y saldo en memoria
+        Persistir(() => _repo.RegistrarPago(numero, monto, metodo));
+
+        OnPedidoCambiado(pedido, $"pago de {monto:N2} ({metodo}), saldo {pedido.Saldo:N2}");
+    }
+
+    public List<VentaPeriodo> ReporteVentas(bool porMes, DateTime desde, DateTime hasta)
+    {
+        if (desde.Date > hasta.Date)
+            throw new PedidoInvalidoException("La fecha inicial no puede ser posterior a la final.");
+
+        return Persistir(() => _repo.ObtenerVentas(porMes, desde, hasta));
+    }
+
     public Pedido ObtenerPedido(int numero) =>
         _pedidos.FirstOrDefault(p => p.Numero == numero)
         ?? throw new PedidoInvalidoException($"No existe el pedido #{numero}.");
@@ -115,7 +187,7 @@ public class GestorPedidos
         catch (Exception ex) when (ex is not PedidoInvalidoException)
         {
             try { Recargar(); } catch { /* si tampoco se puede leer, se informa el error original */ }
-            throw new ErrorBaseDatosException("No se pudo guardar en la base de datos: " + ex.Message, ex);
+            throw new ErrorBaseDatosException("No se pudo completar la operación en la base de datos: " + ex.Message, ex);
         }
     }
 

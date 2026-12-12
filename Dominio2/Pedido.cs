@@ -31,6 +31,15 @@ public class Pedido : IEnumerable<DetallePedido>
     public EstadoPedido Estado { get; private set; } = EstadoPedido.Pendiente;
     public decimal Total => _detalles.Sum(d => d.Subtotal);
 
+    private decimal _pagado;
+    public decimal Pagado => _pagado;
+    public decimal Saldo => Total - _pagado;
+
+    // Un pedido está atrasado si ya pasó su fecha de entrega y todavía no está listo.
+    public bool EstaAtrasado =>
+        FechaEntrega < DateTime.Today &&
+        Estado is EstadoPedido.Pendiente or EstadoPedido.EnProceso;
+
     // Pedido nuevo: se valida que la entrega no sea en el pasado.
     public Pedido(int numero, Cliente cliente, DateTime fechaEntrega)
     {
@@ -58,6 +67,21 @@ public class Pedido : IEnumerable<DetallePedido>
     // Reconstruye una línea ya guardada: no exige que el pedido esté pendiente.
     public void RestaurarLinea(Servicio servicio, int cantidad) =>
         _detalles.Add(new DetallePedido(servicio, cantidad));
+
+    public void RegistrarPago(decimal monto)
+    {
+        if (monto <= 0)
+            throw new PedidoInvalidoException("El monto del pago debe ser mayor que cero.");
+        if (Estado == EstadoPedido.Cancelado)
+            throw new PedidoInvalidoException("No se puede pagar un pedido cancelado.");
+        if (monto > Saldo)
+            throw new PedidoInvalidoException($"El pago supera el saldo pendiente ({Saldo:N2}).");
+
+        _pagado += monto;
+    }
+
+    // Reconstruye un pago ya guardado en la base de datos.
+    public void RestaurarPago(decimal monto) => _pagado += monto;
 
     public void Agregar(Servicio servicio, int cantidad)
     {

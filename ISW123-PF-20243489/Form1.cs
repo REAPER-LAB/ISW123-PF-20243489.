@@ -59,6 +59,12 @@ public partial class Form1 : Form
         btnExportar.Click += BtnExportar_Click;
         btnCancelar.Click += (s, e) => _cts?.Cancel();
 
+        btnPagos.Click += (s, e) => Ejecutar(AbrirPagos);
+        btnVentas.Click += (s, e) => Ejecutar(AbrirVentas);
+        btnServicios.Enabled = _usuario.Rol == RolUsuario.Administrador;
+        btnServicios.Click += (s, e) => Ejecutar(AbrirServicios);
+
+        Tema.Aplicar(this);
         RefrescarPedidos();
     }
 
@@ -78,10 +84,23 @@ public partial class Form1 : Form
 
         grid.DataSource = pedidos.Select(FilaPedido.Desde).ToList();
 
-        if (grid.Columns.Contains("Total"))
+        foreach (var nombre in new[] { "Total", "Pagado", "Saldo" })
         {
-            grid.Columns["Total"]!.DefaultCellStyle.Format = "C2";
-            grid.Columns["Total"]!.DefaultCellStyle.FormatProvider = Extensiones.Cultura;
+            if (grid.Columns.Contains(nombre))
+            {
+                grid.Columns[nombre]!.DefaultCellStyle.Format = "C2";
+                grid.Columns[nombre]!.DefaultCellStyle.FormatProvider = Extensiones.Cultura;
+            }
+        }
+
+        // Alerta de entrega: en rojo los pedidos cuya fecha ya pasó y aún no están listos.
+        foreach (DataGridViewRow fila in grid.Rows)
+        {
+            if (fila.DataBoundItem is FilaPedido atrasado && atrasado.Atrasado)
+            {
+                fila.DefaultCellStyle.BackColor = Color.MistyRose;
+                fila.DefaultCellStyle.ForeColor = Color.DarkRed;
+            }
         }
 
         foreach (DataGridViewRow fila in grid.Rows)
@@ -118,6 +137,30 @@ public partial class Form1 : Form
             Mostrar(ex.Message, "Base de datos");
             RefrescarPedidos();
         }
+    }
+
+    private void AbrirPagos()
+    {
+        int numero = NumeroSeleccionado();
+        using var ventana = new PagosForm(_gestor, numero);
+        ventana.ShowDialog(this);
+        RefrescarPedidos();
+    }
+
+    private void AbrirVentas()
+    {
+        using var ventana = new VentasForm(_gestor);
+        ventana.ShowDialog(this);
+    }
+
+    private void AbrirServicios()
+    {
+        if (_usuario.Rol != RolUsuario.Administrador)
+            throw new PedidoInvalidoException("Solo un administrador puede administrar servicios.");
+
+        using var ventana = new ServiciosForm(_gestor);
+        ventana.ShowDialog(this);
+        cboServicio.DataSource = _gestor.Catalogo.ToList();
     }
 
     private static void Mostrar(string mensaje, string titulo = "Aviso") =>
